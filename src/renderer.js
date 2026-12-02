@@ -201,11 +201,23 @@ export class Renderer {
                 this.ctx.fillStyle = isEven ? '#2a2a2a' : '#252525';
                 this.ctx.fillRect(screenX, screenY, cellSize, cellSize);
 
+                // Destaque para movimentos válidos (tiles verdes)
+                if (combat.phase === 'SELECTING_MOVE') {
+                    const isValidMove = combat.validMoves.some(m => m.x === x && m.y === y);
+                    if (isValidMove) {
+                        this.ctx.fillStyle = 'rgba(81, 207, 102, 0.4)';
+                        this.ctx.fillRect(screenX, screenY, cellSize, cellSize);
+                    }
+                }
+
                 // Grid lines
                 this.ctx.strokeStyle = '#1a1a1a';
                 this.ctx.strokeRect(screenX, screenY, cellSize, cellSize);
             }
         }
+
+        // Armazena offsets para cálculos de clique
+        this.combatGridOffset = { x: offsetX, y: offsetY, cellSize };
 
         // Player
         const playerX = offsetX + combat.playerGridPos.x * cellSize;
@@ -231,6 +243,22 @@ export class Renderer {
         this.drawActionButtons(combat, offsetX, offsetY + gridPixelHeight + 20);
 
         this.ctx.textAlign = 'left';
+    }
+
+    // Converte clique em posição do grid
+    getGridPositionFromClick(canvasX, canvasY, combat) {
+        if (!this.combatGridOffset) return null;
+
+        const { x: offsetX, y: offsetY, cellSize } = this.combatGridOffset;
+
+        const gridX = Math.floor((canvasX - offsetX) / cellSize);
+        const gridY = Math.floor((canvasY - offsetY) / cellSize);
+
+        if (gridX >= 0 && gridX < combat.gridWidth && gridY >= 0 && gridY < combat.gridHeight) {
+            return { x: gridX, y: gridY };
+        }
+
+        return null;
     }
 
     drawActionButtons(combat, x, y) {

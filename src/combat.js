@@ -13,7 +13,7 @@ export class CombatSystem {
         this.cellSize = 64;
 
         // Estados do combate
-        this.phase = 'PLAYER_CHOOSING'; // 'PLAYER_CHOOSING', 'EXECUTING', 'ENDED'
+        this.phase = 'PLAYER_CHOOSING'; // 'PLAYER_CHOOSING', 'SELECTING_MOVE', 'EXECUTING', 'ENDED'
         this.playerAction = null; // {type: 'attack'/'move'/'ability'/'defend'/'flee', data: ...}
         this.enemyAction = null;
 
@@ -25,6 +25,7 @@ export class CombatSystem {
         // Validação de ações
         this.validMoves = [];
         this.validTargets = [];
+        this.pendingActionType = null; // Para armazenar tipo de ação enquanto seleciona direção
     }
 
     // Escolhe ação do jogador
@@ -48,9 +49,19 @@ export class CombatSystem {
                 break;
 
             case 'move':
-                // Move 1 tile na direção escolhida
-                this.playerAction = { type: 'move', direction: actionData.direction };
-                this.message = 'Movimento selecionado!';
+                // Entra no modo de seleção de movimento
+                this.phase = 'SELECTING_MOVE';
+                this.validMoves = this.getValidMoves();
+                this.message = 'Clique em um tile adjacente para mover!';
+                return { selectingMove: true };
+
+            case 'move_to':
+                // Move para a posição escolhida
+                if (actionData.direction) {
+                    this.playerAction = { type: 'move', direction: actionData.direction };
+                    this.message = 'Movimento selecionado!';
+                    this.phase = 'PLAYER_CHOOSING';
+                }
                 break;
 
             case 'defend':
@@ -276,6 +287,32 @@ export class CombatSystem {
                 ability.currentCooldown--;
             }
         }
+    }
+
+    // Clique no grid para escolher movimento
+    handleGridClick(gridX, gridY) {
+        if (this.phase === 'SELECTING_MOVE') {
+            // Verifica se é um movimento válido
+            const validMove = this.validMoves.find(m => m.x === gridX && m.y === gridY);
+            if (validMove) {
+                return this.chooseAction('move_to', { direction: validMove.direction });
+            } else {
+                this.message = 'Movimento inválido! Clique em um tile adjacente.';
+                return null;
+            }
+        }
+        return null;
+    }
+
+    // Cancela seleção de movimento
+    cancelSelection() {
+        if (this.phase === 'SELECTING_MOVE') {
+            this.phase = 'PLAYER_CHOOSING';
+            this.validMoves = [];
+            this.message = 'Escolha sua ação!';
+            return true;
+        }
+        return false;
     }
 
     // Calcula tiles válidos para mover

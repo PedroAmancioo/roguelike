@@ -181,11 +181,30 @@ class Game {
     handleCombatClick(canvasX, canvasY) {
         if (!this.combat) return;
 
-        // Será implementado no renderer para detectar cliques nos botões
+        // Primeiro verifica se está no modo de seleção de movimento
+        if (this.combat.phase === 'SELECTING_MOVE') {
+            const gridClick = this.renderer.getGridPositionFromClick(canvasX, canvasY, this.combat);
+            if (gridClick) {
+                const result = this.combat.handleGridClick(gridClick.x, gridClick.y);
+                if (result?.readyToExecute) {
+                    setTimeout(() => {
+                        this.executeCombatActions();
+                    }, 500);
+                }
+            }
+            return;
+        }
+
+        // Senão, verifica clique nos botões de ação
         const action = this.renderer.getCombatActionFromClick(canvasX, canvasY, this.combat);
 
         if (action) {
             const result = this.combat.chooseAction(action.type, action.data);
+
+            // Se está selecionando movimento, não executa ainda
+            if (result?.selectingMove) {
+                return;
+            }
 
             if (result?.readyToExecute) {
                 // Executa as ações
