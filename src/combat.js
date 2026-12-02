@@ -1,165 +1,273 @@
 export class CombatSystem {
-    constructor(player, enemy) {
-        this.player = {
-            ...player,
-            x: 2,
-            y: 4,
-            selectedAbility: 0
-        };
-        this.enemy = {
-            ...enemy,
-            x: 7,
-            y: 4
-        };
+    constructor(playerRef, enemyRef) {
+        // Trabalha com referências diretas, não cópias
+        this.player = playerRef;
+        this.enemy = enemyRef;
+
+        // Posições no grid tático
+        this.playerGridPos = { x: 2, y: 4 };
+        this.enemyGridPos = { x: 7, y: 4 };
 
         this.gridWidth = 10;
         this.gridHeight = 7;
         this.cellSize = 64;
 
-        this.turn = 'player'; // 'player' ou 'enemy'
-        this.selectedCell = null;
+        // Estados do combate
+        this.phase = 'PLAYER_CHOOSING'; // 'PLAYER_CHOOSING', 'EXECUTING', 'ENDED'
+        this.playerAction = null; // {type: 'attack'/'move'/'ability'/'defend'/'flee', data: ...}
+        this.enemyAction = null;
+
+        this.message = 'Escolha sua ação!';
+        this.selectedAbilityIndex = 0;
+        this.playerIsDefending = false;
+        this.enemyIsDefending = false;
+
+        // Validação de ações
         this.validMoves = [];
         this.validTargets = [];
-        this.state = 'selecting'; // 'selecting', 'moving', 'targeting', 'animating'
-        this.message = 'Seu turno! Selecione uma ação.';
     }
 
-    handleClick(canvasX, canvasY, renderer) {
-        const result = {
-            log: null,
-            logType: 'combat',
-            updateStats: false,
-            combatEnd: false,
-            victory: false
-        };
+    // Escolhe ação do jogador
+    chooseAction(actionType, actionData = {}) {
+        if (this.phase !== 'PLAYER_CHOOSING') return null;
 
-        // Calcula offset do grid no canvas
-        const gridPixelWidth = this.gridWidth * this.cellSize;
-        const gridPixelHeight = this.gridHeight * this.cellSize;
-        const offsetX = (800 - gridPixelWidth) / 2;
-        const offsetY = 50;
+        switch (actionType) {
+            case 'attack':
+                this.playerAction = { type: 'attack', abilityIndex: 0 };
+                this.message = 'Ataque selecionado!';
+                break;
 
-        // Clique na área de habilidades
-        const abilityY = gridPixelHeight + offsetY + 20;
-        if (canvasY >= abilityY && canvasY < abilityY + 80) {
-            const abilityX = offsetX;
-            const abilityWidth = 180;
-
-            for (let i = 0; i < this.player.abilities.length; i++) {
-                const ability = this.player.abilities[i];
-                const ax = abilityX + i * (abilityWidth + 10);
-
-                if (canvasX >= ax && canvasX < ax + abilityWidth) {
-                    if (ability.currentCooldown === 0) {
-                        this.player.selectedAbility = i;
-                        this.calculateValidTargets();
-                        this.message = `${ability.name} selecionado. Escolha um alvo.`;
-                    }
-                    return result;
+            case 'ability':
+                const ability = this.player.abilities[actionData.abilityIndex];
+                if (ability.currentCooldown > 0) {
+                    this.message = 'Habilidade em cooldown!';
+                    return null;
                 }
-            }
+                this.playerAction = { type: 'ability', abilityIndex: actionData.abilityIndex };
+                this.message = `${ability.name} selecionado!`;
+                break;
+
+            case 'move':
+                // Move 1 tile na direção escolhida
+                this.playerAction = { type: 'move', direction: actionData.direction };
+                this.message = 'Movimento selecionado!';
+                break;
+
+            case 'defend':
+                this.playerAction = { type: 'defend' };
+                this.message = 'Defesa preparada!';
+                break;
+
+            case 'flee':
+                this.playerAction = { type: 'flee' };
+                this.message = 'Tentando fugir...';
+                break;
         }
 
-        // Clique no grid
-        const gridX = Math.floor((canvasX - offsetX) / this.cellSize);
-        const gridY = Math.floor((canvasY - offsetY) / this.cellSize);
-
-        if (gridX >= 0 && gridX < this.gridWidth && gridY >= 0 && gridY < this.gridHeight) {
-            if (this.turn === 'player' && this.state === 'selecting') {
-                // Verifica se clicou no inimigo para atacar
-                const ability = this.player.abilities[this.player.selectedAbility];
-                this.calculateValidTargets();
-
-                if (this.validTargets.some(t => t.x === gridX && t.y === gridY)) {
-                    // Ataca
-                    const attackResult = this.playerAttack();
-                    result.log = attackResult.log;
-                    result.updateStats = true;
-
-                    if (this.enemy.hp <= 0) {
-                        result.combatEnd = true;
-                        result.victory = true;
-                    } else {
-                        // Turno do inimigo
-                        this.turn = 'enemy';
-                        setTimeout(() => {
-                            const enemyResult = this.enemyTurn();
-                            if (enemyResult.log) {
-                                renderer.game.ui.addLog(enemyResult.log, 'combat');
-                                renderer.game.ui.updateStats(this.player, renderer.game.state.floor);
-                            }
-
-                            if (this.player.hp <= 0) {
-                                renderer.game.endCombat(false);
-                            } else {
-                                this.turn = 'player';
-                                this.decreaseCooldowns();
-                                this.message = 'Seu turno!';
-                            }
-                        }, 1000);
-                    }
-                }
-            }
+        // Se ação foi escolhida, IA escolhe também
+        if (this.playerAction) {
+            this.chooseEnemyAction();
+            return { readyToExecute: true };
         }
 
-        return result;
+        return null;
     }
 
-    calculateValidTargets() {
-        this.validTargets = [];
-        const ability = this.player.abilities[this.player.selectedAbility];
+    // IA simples escolhe ação do inimigo
+    chooseEnemyAction() {
+        const dist = Math.abs(this.enemyGridPos.x - this.playerGridPos.x) +
+                     Math.abs(this.enemyGridPos.y - this.playerGridPos.y);
 
-        const dist = Math.abs(this.enemy.x - this.player.x) + Math.abs(this.enemy.y - this.player.y);
-
-        if (dist <= ability.range) {
-            this.validTargets.push({ x: this.enemy.x, y: this.enemy.y });
-        }
-    }
-
-    playerAttack() {
-        const ability = this.player.abilities[this.player.selectedAbility];
-
-        const baseDamage = this.player.attack * ability.damage;
-        const damage = Math.max(1, Math.floor(baseDamage - this.enemy.defense * 0.5));
-
-        this.enemy.hp = Math.max(0, this.enemy.hp - damage);
-
-        // Cooldown
-        if (ability.cooldown) {
-            ability.currentCooldown = ability.cooldown;
-        }
-
-        return {
-            log: `${ability.name}! Causou ${damage} de dano. ${this.enemy.name}: ${this.enemy.hp}/${this.enemy.maxHp} HP`
-        };
-    }
-
-    enemyTurn() {
-        // IA simples: ataca o player se estiver no alcance, senão se move
-        const dist = Math.abs(this.enemy.x - this.player.x) + Math.abs(this.enemy.y - this.player.y);
-
+        // 70% ataca se perto, 30% defende
         if (dist <= 1) {
-            // Ataca
-            const baseDamage = this.enemy.attack;
-            const damage = Math.max(1, Math.floor(baseDamage - this.player.defense * 0.5));
-
-            this.player.hp = Math.max(0, this.player.hp - damage);
-
-            return {
-                log: `${this.enemy.name} atacou! Você recebeu ${damage} de dano.`
-            };
-        } else {
-            // Move em direção ao player
-            if (Math.abs(this.enemy.x - this.player.x) > Math.abs(this.enemy.y - this.player.y)) {
-                this.enemy.x += this.enemy.x < this.player.x ? 1 : -1;
+            if (Math.random() < 0.7) {
+                this.enemyAction = { type: 'attack' };
             } else {
-                this.enemy.y += this.enemy.y < this.player.y ? 1 : -1;
+                this.enemyAction = { type: 'defend' };
+            }
+        } else {
+            // Tenta se aproximar
+            if (Math.random() < 0.8) {
+                const dx = Math.sign(this.playerGridPos.x - this.enemyGridPos.x);
+                const dy = Math.sign(this.playerGridPos.y - this.enemyGridPos.y);
+
+                // Escolhe mover horizontal ou vertical
+                if (Math.abs(dx) > Math.abs(dy)) {
+                    this.enemyAction = { type: 'move', direction: { x: dx, y: 0 } };
+                } else {
+                    this.enemyAction = { type: 'move', direction: { x: 0, y: dy } };
+                }
+            } else {
+                this.enemyAction = { type: 'defend' };
+            }
+        }
+    }
+
+    // Executa ambas as ações simultaneamente (ordem por speed)
+    executeActions() {
+        if (!this.playerAction || !this.enemyAction) return null;
+
+        this.phase = 'EXECUTING';
+        const events = [];
+
+        // Determina ordem de execução por speed
+        const playerSpeed = this.player.speed || 10;
+        const enemySpeed = this.enemy.speed || 8;
+
+        const actionsInOrder = playerSpeed >= enemySpeed
+            ? [
+                { actor: 'player', action: this.playerAction, pos: this.playerGridPos, isDefending: false },
+                { actor: 'enemy', action: this.enemyAction, pos: this.enemyGridPos, isDefending: false }
+              ]
+            : [
+                { actor: 'enemy', action: this.enemyAction, pos: this.enemyGridPos, isDefending: false },
+                { actor: 'player', action: this.playerAction, pos: this.playerGridPos, isDefending: false }
+              ];
+
+        // Reseta estados de defesa
+        this.playerIsDefending = false;
+        this.enemyIsDefending = false;
+
+        // Executa ações na ordem
+        for (const { actor, action, pos } of actionsInOrder) {
+            const result = this.executeAction(actor, action, pos);
+            events.push(...result.events);
+
+            // Verifica se alguém morreu
+            if (this.player.hp <= 0) {
+                events.push({ type: 'defeat' });
+                this.phase = 'ENDED';
+                break;
+            }
+            if (this.enemy.hp <= 0) {
+                events.push({ type: 'victory' });
+                this.phase = 'ENDED';
+                break;
+            }
+        }
+
+        // Diminui cooldowns
+        if (this.phase !== 'ENDED') {
+            this.decreaseCooldowns();
+            this.phase = 'PLAYER_CHOOSING';
+            this.playerAction = null;
+            this.enemyAction = null;
+            events.push({ type: 'new_turn' });
+        }
+
+        return { events, ended: this.phase === 'ENDED' };
+    }
+
+    executeAction(actor, action, gridPos) {
+        const events = [];
+        const isPlayer = actor === 'player';
+        const attacker = isPlayer ? this.player : this.enemy;
+        const defender = isPlayer ? this.enemy : this.player;
+        const attackerPos = isPlayer ? this.playerGridPos : this.enemyGridPos;
+        const defenderPos = isPlayer ? this.enemyGridPos : this.playerGridPos;
+        const actorName = isPlayer ? 'Você' : this.enemy.name;
+
+        switch (action.type) {
+            case 'attack':
+            case 'ability': {
+                const abilityIndex = action.abilityIndex || 0;
+                const ability = attacker.abilities?.[abilityIndex] || { damage: 1.0, range: 1, name: 'Ataque' };
+
+                // Verifica alcance
+                const dist = Math.abs(attackerPos.x - defenderPos.x) + Math.abs(attackerPos.y - defenderPos.y);
+
+                if (dist <= ability.range) {
+                    // Calcula dano
+                    const baseDamage = attacker.attack * ability.damage;
+                    let damage = Math.max(1, Math.floor(baseDamage - defender.defense * 0.5));
+
+                    // Aplica defesa se ativo
+                    const defenderIsDefending = isPlayer ? this.enemyIsDefending : this.playerIsDefending;
+                    if (defenderIsDefending) {
+                        damage = Math.floor(damage * 0.5);
+                        events.push({
+                            type: 'message',
+                            text: `${isPlayer ? this.enemy.name : 'Você'} defendeu e reduziu o dano!`
+                        });
+                    }
+
+                    defender.hp = Math.max(0, defender.hp - damage);
+
+                    events.push({
+                        type: 'damage',
+                        target: isPlayer ? 'enemy' : 'player',
+                        amount: damage,
+                        abilityName: ability.name
+                    });
+
+                    events.push({
+                        type: 'message',
+                        text: `${actorName} usou ${ability.name}! ${damage} de dano!`
+                    });
+
+                    // Cooldown
+                    if (ability.cooldown) {
+                        ability.currentCooldown = ability.cooldown;
+                    }
+                } else {
+                    events.push({
+                        type: 'message',
+                        text: `${actorName} errou! Alvo fora de alcance.`
+                    });
+                }
+                break;
             }
 
-            return {
-                log: `${this.enemy.name} se aproxima...`
-            };
+            case 'move': {
+                const newX = attackerPos.x + action.direction.x;
+                const newY = attackerPos.y + action.direction.y;
+
+                // Verifica limites
+                if (newX >= 0 && newX < this.gridWidth && newY >= 0 && newY < this.gridHeight) {
+                    attackerPos.x = newX;
+                    attackerPos.y = newY;
+                    events.push({
+                        type: 'message',
+                        text: `${actorName} se moveu.`
+                    });
+                }
+                break;
+            }
+
+            case 'defend':
+                if (isPlayer) {
+                    this.playerIsDefending = true;
+                } else {
+                    this.enemyIsDefending = true;
+                }
+                events.push({
+                    type: 'message',
+                    text: `${actorName} está defendendo!`
+                });
+                break;
+
+            case 'flee': {
+                // Apenas jogador pode fugir
+                if (isPlayer) {
+                    const playerSpeed = this.player.speed || 10;
+                    const enemySpeed = this.enemy.speed || 8;
+                    const fleeChance = Math.min(0.8, Math.max(0.2, (playerSpeed / enemySpeed) * 0.4));
+
+                    if (Math.random() < fleeChance) {
+                        events.push({ type: 'fled' });
+                        this.phase = 'ENDED';
+                    } else {
+                        events.push({
+                            type: 'message',
+                            text: 'Não conseguiu fugir!'
+                        });
+                    }
+                }
+                break;
+            }
         }
+
+        return { events };
     }
 
     decreaseCooldowns() {
@@ -168,5 +276,35 @@ export class CombatSystem {
                 ability.currentCooldown--;
             }
         }
+    }
+
+    // Calcula tiles válidos para mover
+    getValidMoves() {
+        const moves = [];
+        const dirs = [
+            { x: 1, y: 0 }, { x: -1, y: 0 },
+            { x: 0, y: 1 }, { x: 0, y: -1 }
+        ];
+
+        for (const dir of dirs) {
+            const newX = this.playerGridPos.x + dir.x;
+            const newY = this.playerGridPos.y + dir.y;
+
+            if (newX >= 0 && newX < this.gridWidth &&
+                newY >= 0 && newY < this.gridHeight &&
+                !(newX === this.enemyGridPos.x && newY === this.enemyGridPos.y)) {
+                moves.push({ x: newX, y: newY, direction: dir });
+            }
+        }
+
+        return moves;
+    }
+
+    // Verifica se alvo está no alcance
+    isInRange(abilityIndex) {
+        const ability = this.player.abilities[abilityIndex];
+        const dist = Math.abs(this.playerGridPos.x - this.enemyGridPos.x) +
+                     Math.abs(this.playerGridPos.y - this.enemyGridPos.y);
+        return dist <= ability.range;
     }
 }

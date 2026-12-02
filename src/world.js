@@ -135,9 +135,9 @@ export class World {
         const numEnemies = 3 + this.floor + Math.floor(Math.random() * 3);
 
         const enemyTypes = [
-            { name: 'Goblin', hp: 20, attack: 5, defense: 2, xp: 25, gold: 10, sprite: 'goblin' },
-            { name: 'Orc', hp: 35, attack: 8, defense: 3, xp: 40, gold: 20, sprite: 'orc' },
-            { name: 'Skeleton', hp: 25, attack: 6, defense: 1, xp: 30, gold: 15, sprite: 'skeleton' }
+            { name: 'Goblin', hp: 20, attack: 5, defense: 2, speed: 8, xp: 25, gold: 10, sprite: 'goblin' },
+            { name: 'Orc', hp: 35, attack: 8, defense: 3, speed: 6, xp: 40, gold: 20, sprite: 'orc' },
+            { name: 'Skeleton', hp: 25, attack: 6, defense: 1, speed: 12, xp: 30, gold: 15, sprite: 'skeleton' }
         ];
 
         for (let i = 0; i < numEnemies; i++) {

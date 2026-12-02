@@ -18,7 +18,8 @@ class Game {
         this.world = null;
         this.combat = null;
 
-        this.mode = 'exploration'; // 'exploration' ou 'combat'
+        this.mode = 'exploration'; // 'exploration', 'combat', 'gameover'
+        this.inCombat = false; // Flag para prevenir múltiplos combates
         this.lastTime = 0;
 
         this.init();
@@ -40,11 +41,20 @@ class Game {
         this.input.onClick = (x, y) => {
             if (this.mode === 'combat') {
                 this.handleCombatClick(x, y);
+            } else if (this.mode === 'gameover') {
+                this.restartGame();
+            }
+        };
+
+        this.input.onKey = (key) => {
+            if (this.mode === 'gameover' && key === 'Enter') {
+                this.restartGame();
             }
         };
 
         this.ui.addLog('Bem-vindo ao OmniRoute!', 'info');
         this.ui.addLog('Explore a dungeon e derrote os inimigos.', 'info');
+        this.ui.updateStats(this.state.player, this.state.floor);
 
         // Start game loop
         requestAnimationFrame((time) => this.gameLoop(time));
@@ -53,6 +63,13 @@ class Game {
     handleExplorationMove(dx, dy) {
         const newX = this.state.player.x + dx;
         const newY = this.state.player.y + dy;
+
+        // Verifica se tem inimigo no tile (bump combat)
+        const enemy = this.world.enemies.find(e => e.x === newX && e.y === newY && e.alive);
+        if (enemy) {
+            this.startCombat(enemy);
+            return;
+        }
 
         // Verifica colisão com paredes
         if (this.world.isWalkable(newX, newY)) {
@@ -85,12 +102,6 @@ class Game {
             this.world.items.splice(itemIndex, 1);
             return;
         }
-
-        // Verifica inimigo
-        const enemy = this.world.enemies.find(e => e.x === x && e.y === y && e.alive);
-        if (enemy) {
-            this.startCombat(enemy);
-        }
     }
 
     collectItem(item) {
@@ -106,6 +117,9 @@ class Game {
     }
 
     updateEnemies() {
+        // Previne múltiplos combates simultâneos
+        if (this.inCombat) return;
+
         for (const enemy of this.world.enemies) {
             if (!enemy.alive) continue;
 
@@ -117,24 +131,41 @@ class Game {
                 const dx = Math.sign(this.state.player.x - enemy.x);
                 const dy = Math.sign(this.state.player.y - enemy.y);
 
+                let moved = false;
+
                 // Tenta mover horizontal ou vertical
-                if (Math.abs(dx) > Math.abs(dy) && this.world.isWalkable(enemy.x + dx, enemy.y)) {
-                    enemy.x += dx;
-                } else if (this.world.isWalkable(enemy.x, enemy.y + dy)) {
-                    enemy.y += dy;
+                if (Math.abs(dx) > Math.abs(dy)) {
+                    const newX = enemy.x + dx;
+                    if (newX === this.state.player.x && enemy.y === this.state.player.y) {
+                        // Bump no player - inicia combate
+                        this.startCombat(enemy);
+                        break; // Importante: sai do loop após iniciar combate
+                    } else if (this.world.isWalkable(newX, enemy.y)) {
+                        enemy.x = newX;
+                        moved = true;
+                    }
                 }
 
-                // Se chegou no player, inicia combate
-                if (enemy.x === this.state.player.x && enemy.y === this.state.player.y) {
-                    this.startCombat(enemy);
+                if (!moved) {
+                    const newY = enemy.y + dy;
+                    if (enemy.x === this.state.player.x && newY === this.state.player.y) {
+                        // Bump no player - inicia combate
+                        this.startCombat(enemy);
+                        break; // Importante: sai do loop após iniciar combate
+                    } else if (this.world.isWalkable(enemy.x, newY)) {
+                        enemy.y = newY;
+                    }
                 }
             } else if (Math.random() < 0.3) {
                 // Movimento aleatório
                 const dirs = [[0, 1], [0, -1], [1, 0], [-1, 0]];
                 const [dx, dy] = dirs[Math.floor(Math.random() * dirs.length)];
-                if (this.world.isWalkable(enemy.x + dx, enemy.y + dy)) {
-                    enemy.x += dx;
-                    enemy.y += dy;
+                const newX = enemy.x + dx;
+                const newY = enemy.y + dy;
+
+                if (this.world.isWalkable(newX, newY)) {
+                    enemy.x = newX;
+                    enemy.y = newY;
                 }
             }
         }
@@ -142,6 +173,7 @@ class Game {
 
     startCombat(enemy) {
         this.mode = 'combat';
+        this.inCombat = true;
         this.combat = new CombatSystem(this.state.player, enemy);
         this.ui.addLog(`Combate iniciado contra ${enemy.name}!`, 'combat');
     }
@@ -149,23 +181,62 @@ class Game {
     handleCombatClick(canvasX, canvasY) {
         if (!this.combat) return;
 
-        const result = this.combat.handleClick(canvasX, canvasY, this.renderer);
+        // Será implementado no renderer para detectar cliques nos botões
+        const action = this.renderer.getCombatActionFromClick(canvasX, canvasY, this.combat);
 
-        if (result.log) {
-            this.ui.addLog(result.log, result.logType || 'combat');
-        }
+        if (action) {
+            const result = this.combat.chooseAction(action.type, action.data);
 
-        if (result.updateStats) {
-            this.ui.updateStats(this.state.player, this.state.floor);
-        }
-
-        if (result.combatEnd) {
-            this.endCombat(result.victory);
+            if (result?.readyToExecute) {
+                // Executa as ações
+                setTimeout(() => {
+                    this.executeCombatActions();
+                }, 500);
+            }
         }
     }
 
+    executeCombatActions() {
+        const result = this.combat.executeActions();
+
+        if (!result) return;
+
+        // Processa eventos
+        for (const event of result.events) {
+            switch (event.type) {
+                case 'message':
+                    this.ui.addLog(event.text, 'combat');
+                    break;
+
+                case 'damage':
+                    this.ui.addLog(event.text || `Dano: ${event.amount}`, 'combat');
+                    break;
+
+                case 'victory':
+                    this.endCombat(true);
+                    break;
+
+                case 'defeat':
+                    this.endCombat(false);
+                    break;
+
+                case 'fled':
+                    this.ui.addLog('Você fugiu do combate!', 'info');
+                    this.endCombat(null); // null = fuga
+                    break;
+
+                case 'new_turn':
+                    // Continua o combate
+                    break;
+            }
+        }
+
+        // Atualiza stats
+        this.ui.updateStats(this.state.player, this.state.floor);
+    }
+
     endCombat(victory) {
-        if (victory) {
+        if (victory === true) {
             const xpGain = this.combat.enemy.xpReward;
             const goldGain = this.combat.enemy.goldReward;
 
@@ -187,20 +258,39 @@ class Game {
                 this.ui.addLog(`LEVEL UP! Agora você é level ${this.state.player.level}!`, 'success');
             }
 
-            // Remove inimigo do mundo
+            // Remove inimigo do mundo (referência correta agora)
             this.combat.enemy.alive = false;
 
-        } else {
-            this.ui.addLog('Você foi derrotado... Game Over!', 'combat');
-            // TODO: implementar game over screen
-            setTimeout(() => {
-                location.reload();
-            }, 2000);
+        } else if (victory === false) {
+            // Game Over
+            this.showGameOver();
+            return;
         }
+        // Se victory === null, foi fuga (inimigo continua vivo)
 
         this.ui.updateStats(this.state.player, this.state.floor);
         this.mode = 'exploration';
+        this.inCombat = false;
         this.combat = null;
+    }
+
+    showGameOver() {
+        this.mode = 'gameover';
+        this.ui.addLog('Você foi derrotado... Game Over!', 'combat');
+    }
+
+    restartGame() {
+        // Reinicia o jogo
+        this.state = new GameState();
+        this.world = new World(1);
+        this.state.player.x = this.world.startX;
+        this.state.player.y = this.world.startY;
+        this.mode = 'exploration';
+        this.inCombat = false;
+        this.combat = null;
+
+        this.ui.addLog('Novo jogo iniciado!', 'info');
+        this.ui.updateStats(this.state.player, this.state.floor);
     }
 
     descendFloor() {
@@ -229,6 +319,8 @@ class Game {
             this.renderer.renderExploration(this.world, this.state.player);
         } else if (this.mode === 'combat') {
             this.renderer.renderCombat(this.combat);
+        } else if (this.mode === 'gameover') {
+            this.renderer.renderGameOver();
         }
 
         requestAnimationFrame((time) => this.gameLoop(time));

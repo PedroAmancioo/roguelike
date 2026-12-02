@@ -3,6 +3,7 @@ export class Input {
         this.keys = {};
         this.onMove = null;
         this.onClick = null;
+        this.onKey = null;
 
         this.setupKeyboard();
         this.setupMouse();
@@ -11,6 +12,11 @@ export class Input {
     setupKeyboard() {
         window.addEventListener('keydown', (e) => {
             this.keys[e.key] = true;
+
+            // Callback genérico para teclas
+            if (this.onKey) {
+                this.onKey(e.key);
+            }
 
             if (this.onMove) {
                 let dx = 0, dy = 0;

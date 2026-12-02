@@ -12,6 +12,7 @@ export class GameState {
             gold: 0,
             attack: 10,
             defense: 5,
+            speed: 10,
             abilities: [
                 {
                     name: 'Ataque Básico',
