@@ -1,0 +1,23 @@
+{
+  "name": "game",
+  "version": "1.0.0",
+  "description": "OmniRoute - Roguelike Pixel Art JRPG",
+  "type": "module",
+  "scripts": {
+    "test": "vitest",
+    "test:ui": "vitest --ui",
+    "test:run": "vitest run"
+  },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/PedroAmancioo/roguelike.git"
+  },
+  "keywords": [],
+  "bugs": {
+    "url": "https://github.com/PedroAmancioo/roguelike/issues"
+  },
+  "homepage": "https://github.com/PedroAmancioo/roguelike#readme",
+  "devDependencies": {
+    "vitest": "^5.1.2"
+  }
+}

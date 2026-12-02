@@ -13,6 +13,9 @@ export class CombatSystem {
         this.player = playerRef;
         this.enemy = enemyRef;
 
+        // Inicia a batalha
+        this.battleSystem.start();
+
         // Estados de UI
         this.phase = 'PLAYER_CHOOSING';
         this.message = 'O que você vai fazer?';
@@ -121,6 +124,7 @@ export class CombatSystem {
 
         if (this.playerAction) {
             this.chooseEnemyAction();
+            this.phase = 'WAITING'; // Evita execução dupla
             return { readyToExecute: true };
         }
 

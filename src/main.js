@@ -142,6 +142,12 @@ class Game {
         for (const enemy of this.world.enemies) {
             if (!enemy.alive) continue;
 
+            // Ignora inimigo stunned (após fuga)
+            if (enemy.stunned > 0) {
+                enemy.stunned--;
+                continue;
+            }
+
             // Verifica se player está no campo de visão do inimigo
             const dist = Math.abs(enemy.x - this.state.player.x) + Math.abs(enemy.y - this.state.player.y);
 
@@ -232,36 +238,23 @@ class Game {
 
         // Processa eventos
         for (const event of result.events) {
-            switch (event.type) {
-                case 'message':
-                    this.ui.addLog(event.text, 'combat');
-                    break;
-
-                case 'damage':
-                    this.ui.addLog(event.text || `Dano: ${event.amount}`, 'combat');
-                    break;
-
-                case 'victory':
-                    this.endCombat(true);
-                    break;
-
-                case 'defeat':
-                    this.endCombat(false);
-                    break;
-
-                case 'fled':
-                    this.ui.addLog('Você fugiu do combate!', 'info');
-                    this.endCombat(null); // null = fuga
-                    break;
-
-                case 'new_turn':
-                    // Continua o combate
-                    break;
+            const message = event.message || event.text;
+            if (message) {
+                this.ui.addLog(message, 'combat');
             }
         }
 
         // Atualiza stats
         this.ui.updateStats(this.state.player, this.state.floor);
+
+        // Verifica fim de batalha
+        if (result.ended) {
+            if (result.fled) {
+                this.endCombat(null); // Fuga
+            } else {
+                this.endCombat(result.winner === 'player');
+            }
+        }
     }
 
     endCombat(victory) {
@@ -294,8 +287,11 @@ class Game {
             // Game Over
             this.showGameOver();
             return;
+        } else if (victory === null) {
+            // Fuga bem-sucedida - stun o inimigo por 3 turnos
+            this.combat.enemy.stunned = 3;
+            this.ui.addLog('Você fugiu do combate!', 'info');
         }
-        // Se victory === null, foi fuga (inimigo continua vivo)
 
         this.ui.updateStats(this.state.player, this.state.floor);
         this.mode = 'exploration';

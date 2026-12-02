@@ -33,7 +33,7 @@ export class BattleSystem {
      */
     start() {
         this.phase = 'ROUND_START';
-        this.round = 1;
+        this.round = 0; // Começa em 0, startNewRound incrementa para 1
 
         const events = [
             { type: 'battle_start', player: this.player, enemy: this.enemy },
@@ -105,16 +105,20 @@ export class BattleSystem {
             }
 
             case 'defend': {
+                // Defesa já foi definida no executeRound, apenas emite evento
                 if (isPlayer) {
-                    this.playerIsDefending = true;
+                    events.push({
+                        type: 'defend',
+                        actor,
+                        message: `${actorName} assume postura defensiva!`
+                    });
                 } else {
-                    this.enemyIsDefending = true;
+                    events.push({
+                        type: 'defend',
+                        actor,
+                        message: `${actorName} está defendendo!`
+                    });
                 }
-                events.push({
-                    type: 'defend',
-                    actor,
-                    message: `${actorName} assume postura defensiva!`
-                });
                 break;
             }
 
@@ -170,6 +174,10 @@ export class BattleSystem {
         const events = [];
         this.phase = 'EXECUTING';
 
+        // Define estados de defesa ANTES do loop
+        this.playerIsDefending = playerAction.type === 'defend';
+        this.enemyIsDefending = enemyAction.type === 'defend';
+
         // Determina ordem de execução por turnQueue
         const actionsInOrder = this.turnQueue.map(turn => ({
             actor: turn.actor,
@@ -194,7 +202,11 @@ export class BattleSystem {
 
         // Round terminou, prepara o próximo
         this.phase = 'PLAYER_CHOOSING';
-        events.push({ type: 'round_end' });
+        events.push(...this.startNewRound()); // Chama startNewRound que decrementa cooldowns
+
+        // Zera flags de defesa após o round
+        this.playerIsDefending = false;
+        this.enemyIsDefending = false;
 
         return { events, battleEnd: false, winner: null };
     }
