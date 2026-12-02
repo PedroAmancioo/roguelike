@@ -1,3 +1,5 @@
+import { createEnemy, ENEMY_IDS } from './data/enemies.js';
+
 export class World {
     constructor(floor) {
         this.floor = floor;
@@ -134,32 +136,20 @@ export class World {
     spawnEnemies() {
         const numEnemies = 3 + this.floor + Math.floor(Math.random() * 3);
 
-        const enemyTypes = [
-            { name: 'Goblin', hp: 20, attack: 5, defense: 2, speed: 8, xp: 25, gold: 10, sprite: 'goblin' },
-            { name: 'Orc', hp: 35, attack: 8, defense: 3, speed: 6, xp: 40, gold: 20, sprite: 'orc' },
-            { name: 'Skeleton', hp: 25, attack: 6, defense: 1, speed: 12, xp: 30, gold: 15, sprite: 'skeleton' }
-        ];
-
         for (let i = 0; i < numEnemies; i++) {
             const room = this.rooms[1 + Math.floor(Math.random() * (this.rooms.length - 1))];
             const x = room.x + 1 + Math.floor(Math.random() * (room.w - 2));
             const y = room.y + 1 + Math.floor(Math.random() * (room.h - 2));
 
-            const type = enemyTypes[Math.floor(Math.random() * enemyTypes.length)];
-            const levelMod = 1 + (this.floor - 1) * 0.3;
+            // Seleciona tipo aleatório de inimigo
+            const enemyId = ENEMY_IDS[Math.floor(Math.random() * ENEMY_IDS.length)];
+            const enemy = createEnemy(enemyId, this.floor);
 
-            this.enemies.push({
-                ...type,
-                x, y,
-                hp: Math.floor(type.hp * levelMod),
-                maxHp: Math.floor(type.hp * levelMod),
-                attack: Math.floor(type.attack * levelMod),
-                defense: Math.floor(type.defense * levelMod),
-                xpReward: Math.floor(type.xp * levelMod),
-                goldReward: Math.floor(type.gold * levelMod),
-                alive: true,
-                aggroRange: 5
-            });
+            // Adiciona posição no mundo
+            enemy.x = x;
+            enemy.y = y;
+
+            this.enemies.push(enemy);
         }
     }
 
