@@ -4,28 +4,80 @@ export class CombatSystem {
         this.player = playerRef;
         this.enemy = enemyRef;
 
-        // Posições no grid tático
-        this.playerGridPos = { x: 2, y: 4 };
-        this.enemyGridPos = { x: 7, y: 4 };
-
-        this.gridWidth = 10;
-        this.gridHeight = 7;
-        this.cellSize = 64;
-
         // Estados do combate
-        this.phase = 'PLAYER_CHOOSING'; // 'PLAYER_CHOOSING', 'SELECTING_MOVE', 'EXECUTING', 'ENDED'
-        this.playerAction = null; // {type: 'attack'/'move'/'ability'/'defend'/'flee', data: ...}
+        this.phase = 'PLAYER_CHOOSING'; // 'PLAYER_CHOOSING', 'EXECUTING', 'ENDED'
+        this.playerAction = null;
         this.enemyAction = null;
 
-        this.message = 'Escolha sua ação!';
-        this.selectedAbilityIndex = 0;
+        this.message = 'O que você vai fazer?';
+        this.selectedCommand = 0; // Comando atualmente selecionado
+        this.selectedAbility = 0; // Habilidade selecionada no submenu
+        this.inAbilityMenu = false; // Está no submenu de habilidades?
+
         this.playerIsDefending = false;
         this.enemyIsDefending = false;
 
-        // Validação de ações
-        this.validMoves = [];
-        this.validTargets = [];
-        this.pendingActionType = null; // Para armazenar tipo de ação enquanto seleciona direção
+        // Comandos disponíveis
+        this.commands = [
+            { type: 'attack', label: 'Lutar', description: 'Ataque físico básico' },
+            { type: 'ability', label: 'Magia', description: 'Use suas habilidades' },
+            { type: 'defend', label: 'Defender', description: 'Reduz dano recebido' },
+            { type: 'flee', label: 'Fugir', description: 'Tente escapar' }
+        ];
+    }
+
+    // Navega entre comandos com teclado
+    navigateCommand(direction) {
+        if (this.phase !== 'PLAYER_CHOOSING') return;
+
+        if (this.inAbilityMenu) {
+            // Navega entre habilidades
+            this.selectedAbility += direction;
+            if (this.selectedAbility < 0) this.selectedAbility = this.player.abilities.length - 1;
+            if (this.selectedAbility >= this.player.abilities.length) this.selectedAbility = 0;
+        } else {
+            // Navega entre comandos principais
+            this.selectedCommand += direction;
+            if (this.selectedCommand < 0) this.selectedCommand = this.commands.length - 1;
+            if (this.selectedCommand >= this.commands.length) this.selectedCommand = 0;
+        }
+    }
+
+    // Confirma comando selecionado
+    confirmCommand() {
+        if (this.phase !== 'PLAYER_CHOOSING') return null;
+
+        if (this.inAbilityMenu) {
+            // Confirma habilidade
+            const ability = this.player.abilities[this.selectedAbility];
+            if (ability.currentCooldown > 0) {
+                this.message = 'Essa habilidade está em recarga!';
+                return null;
+            }
+            return this.chooseAction('ability', { abilityIndex: this.selectedAbility });
+        } else {
+            const command = this.commands[this.selectedCommand];
+
+            if (command.type === 'ability') {
+                // Entra no submenu de habilidades
+                this.inAbilityMenu = true;
+                this.selectedAbility = 0;
+                this.message = 'Escolha uma habilidade!';
+                return null;
+            } else {
+                return this.chooseAction(command.type);
+            }
+        }
+    }
+
+    // Cancela/volta no menu
+    cancelCommand() {
+        if (this.inAbilityMenu) {
+            this.inAbilityMenu = false;
+            this.message = 'O que você vai fazer?';
+            return true;
+        }
+        return false;
     }
 
     // Escolhe ação do jogador
@@ -35,7 +87,8 @@ export class CombatSystem {
         switch (actionType) {
             case 'attack':
                 this.playerAction = { type: 'attack', abilityIndex: 0 };
-                this.message = 'Ataque selecionado!';
+                this.message = 'Você prepara um ataque!';
+                this.inAbilityMenu = false;
                 break;
 
             case 'ability':
@@ -45,37 +98,22 @@ export class CombatSystem {
                     return null;
                 }
                 this.playerAction = { type: 'ability', abilityIndex: actionData.abilityIndex };
-                this.message = `${ability.name} selecionado!`;
-                break;
-
-            case 'move':
-                // Entra no modo de seleção de movimento
-                this.phase = 'SELECTING_MOVE';
-                this.validMoves = this.getValidMoves();
-                this.message = 'Clique em um tile adjacente para mover!';
-                return { selectingMove: true };
-
-            case 'move_to':
-                // Move para a posição escolhida
-                if (actionData.direction) {
-                    this.playerAction = { type: 'move', direction: actionData.direction };
-                    this.message = 'Movimento selecionado!';
-                    this.phase = 'PLAYER_CHOOSING';
-                }
+                this.message = `Você prepara ${ability.name}!`;
+                this.inAbilityMenu = false;
                 break;
 
             case 'defend':
                 this.playerAction = { type: 'defend' };
-                this.message = 'Defesa preparada!';
+                this.message = 'Você assume postura defensiva!';
                 break;
 
             case 'flee':
                 this.playerAction = { type: 'flee' };
-                this.message = 'Tentando fugir...';
+                this.message = 'Você tenta fugir!';
                 break;
         }
 
-        // Se ação foi escolhida, IA escolhe também
+        // Se ação foi escolhida, IA escolhe também e executa
         if (this.playerAction) {
             this.chooseEnemyAction();
             return { readyToExecute: true };
@@ -86,31 +124,16 @@ export class CombatSystem {
 
     // IA simples escolhe ação do inimigo
     chooseEnemyAction() {
-        const dist = Math.abs(this.enemyGridPos.x - this.playerGridPos.x) +
-                     Math.abs(this.enemyGridPos.y - this.playerGridPos.y);
+        // 70% ataca, 20% defende, 10% usa habilidade especial (se tiver)
+        const roll = Math.random();
 
-        // 70% ataca se perto, 30% defende
-        if (dist <= 1) {
-            if (Math.random() < 0.7) {
-                this.enemyAction = { type: 'attack' };
-            } else {
-                this.enemyAction = { type: 'defend' };
-            }
+        if (roll < 0.7) {
+            this.enemyAction = { type: 'attack' };
+        } else if (roll < 0.9) {
+            this.enemyAction = { type: 'defend' };
         } else {
-            // Tenta se aproximar
-            if (Math.random() < 0.8) {
-                const dx = Math.sign(this.playerGridPos.x - this.enemyGridPos.x);
-                const dy = Math.sign(this.playerGridPos.y - this.enemyGridPos.y);
-
-                // Escolhe mover horizontal ou vertical
-                if (Math.abs(dx) > Math.abs(dy)) {
-                    this.enemyAction = { type: 'move', direction: { x: dx, y: 0 } };
-                } else {
-                    this.enemyAction = { type: 'move', direction: { x: 0, y: dy } };
-                }
-            } else {
-                this.enemyAction = { type: 'defend' };
-            }
+            // Ataque especial mais forte
+            this.enemyAction = { type: 'attack', isSpecial: true };
         }
     }
 
@@ -127,12 +150,12 @@ export class CombatSystem {
 
         const actionsInOrder = playerSpeed >= enemySpeed
             ? [
-                { actor: 'player', action: this.playerAction, pos: this.playerGridPos, isDefending: false },
-                { actor: 'enemy', action: this.enemyAction, pos: this.enemyGridPos, isDefending: false }
+                { actor: 'player', action: this.playerAction, isDefending: false },
+                { actor: 'enemy', action: this.enemyAction, isDefending: false }
               ]
             : [
-                { actor: 'enemy', action: this.enemyAction, pos: this.enemyGridPos, isDefending: false },
-                { actor: 'player', action: this.playerAction, pos: this.playerGridPos, isDefending: false }
+                { actor: 'enemy', action: this.enemyAction, isDefending: false },
+                { actor: 'player', action: this.playerAction, isDefending: false }
               ];
 
         // Reseta estados de defesa
@@ -140,8 +163,8 @@ export class CombatSystem {
         this.enemyIsDefending = false;
 
         // Executa ações na ordem
-        for (const { actor, action, pos } of actionsInOrder) {
-            const result = this.executeAction(actor, action, pos);
+        for (const { actor, action } of actionsInOrder) {
+            const result = this.executeAction(actor, action);
             events.push(...result.events);
 
             // Verifica se alguém morreu
@@ -163,84 +186,79 @@ export class CombatSystem {
             this.phase = 'PLAYER_CHOOSING';
             this.playerAction = null;
             this.enemyAction = null;
+            this.message = 'O que você vai fazer?';
             events.push({ type: 'new_turn' });
         }
 
         return { events, ended: this.phase === 'ENDED' };
     }
 
-    executeAction(actor, action, gridPos) {
+    executeAction(actor, action) {
         const events = [];
         const isPlayer = actor === 'player';
         const attacker = isPlayer ? this.player : this.enemy;
         const defender = isPlayer ? this.enemy : this.player;
-        const attackerPos = isPlayer ? this.playerGridPos : this.enemyGridPos;
-        const defenderPos = isPlayer ? this.enemyGridPos : this.playerGridPos;
         const actorName = isPlayer ? 'Você' : this.enemy.name;
+        const defenderName = isPlayer ? this.enemy.name : 'Você';
 
         switch (action.type) {
             case 'attack':
             case 'ability': {
                 const abilityIndex = action.abilityIndex || 0;
-                const ability = attacker.abilities?.[abilityIndex] || { damage: 1.0, range: 1, name: 'Ataque' };
+                const ability = attacker.abilities?.[abilityIndex] || {
+                    damage: 1.0,
+                    name: action.isSpecial ? 'Ataque Especial' : 'Ataque'
+                };
 
-                // Verifica alcance
-                const dist = Math.abs(attackerPos.x - defenderPos.x) + Math.abs(attackerPos.y - defenderPos.y);
+                // Aplica multiplicador de ataque especial do inimigo
+                const damageMultiplier = action.isSpecial ? 1.5 : ability.damage;
 
-                if (dist <= ability.range) {
-                    // Calcula dano
-                    const baseDamage = attacker.attack * ability.damage;
-                    let damage = Math.max(1, Math.floor(baseDamage - defender.defense * 0.5));
+                // Calcula dano com variação aleatória de ±10%
+                const baseDamage = attacker.attack * damageMultiplier;
+                const variation = 0.9 + Math.random() * 0.2; // [0.9, 1.1]
+                let damage = Math.max(1, Math.floor(baseDamage * variation - defender.defense * 0.5));
 
-                    // Aplica defesa se ativo
-                    const defenderIsDefending = isPlayer ? this.enemyIsDefending : this.playerIsDefending;
-                    if (defenderIsDefending) {
-                        damage = Math.floor(damage * 0.5);
-                        events.push({
-                            type: 'message',
-                            text: `${isPlayer ? this.enemy.name : 'Você'} defendeu e reduziu o dano!`
-                        });
-                    }
+                // Chance de 5% de crítico (dobra o dano)
+                const isCritical = Math.random() < 0.05;
+                if (isCritical) {
+                    damage *= 2;
+                }
 
-                    defender.hp = Math.max(0, defender.hp - damage);
-
-                    events.push({
-                        type: 'damage',
-                        target: isPlayer ? 'enemy' : 'player',
-                        amount: damage,
-                        abilityName: ability.name
-                    });
-
+                // Aplica defesa se ativo
+                const defenderIsDefending = isPlayer ? this.enemyIsDefending : this.playerIsDefending;
+                if (defenderIsDefending) {
+                    damage = Math.floor(damage * 0.5);
                     events.push({
                         type: 'message',
-                        text: `${actorName} usou ${ability.name}! ${damage} de dano!`
-                    });
-
-                    // Cooldown
-                    if (ability.cooldown) {
-                        ability.currentCooldown = ability.cooldown;
-                    }
-                } else {
-                    events.push({
-                        type: 'message',
-                        text: `${actorName} errou! Alvo fora de alcance.`
+                        text: `${defenderName} defendeu e reduziu o dano!`
                     });
                 }
-                break;
-            }
 
-            case 'move': {
-                const newX = attackerPos.x + action.direction.x;
-                const newY = attackerPos.y + action.direction.y;
+                defender.hp = Math.max(0, defender.hp - damage);
 
-                // Verifica limites
-                if (newX >= 0 && newX < this.gridWidth && newY >= 0 && newY < this.gridHeight) {
-                    attackerPos.x = newX;
-                    attackerPos.y = newY;
-                    events.push({
-                        type: 'message',
-                        text: `${actorName} se moveu.`
-                    });
+                events.push({
+                    type: 'damage',
+                    target: isPlayer ? 'enemy' : 'player',
+                    amount: damage,
+                    isCritical: isCritical,
+                    abilityName: ability.name
+                });
+
+                let damageText = `${actorName} usou ${ability.name}!`;
+                if (isCritical) {
+                    damageText += ` CRÍTICO! ${damage} de dano!`;
+                } else {
+                    damageText += ` ${damage} de dano!`;
+                }
+
+                events.push({
+                    type: 'message',
+                    text: damageText
+                });
+
+                // Cooldown
+                if (ability.cooldown) {
+                    ability.currentCooldown = ability.cooldown;
                 }
                 break;
             }
@@ -287,61 +305,5 @@ export class CombatSystem {
                 ability.currentCooldown--;
             }
         }
-    }
-
-    // Clique no grid para escolher movimento
-    handleGridClick(gridX, gridY) {
-        if (this.phase === 'SELECTING_MOVE') {
-            // Verifica se é um movimento válido
-            const validMove = this.validMoves.find(m => m.x === gridX && m.y === gridY);
-            if (validMove) {
-                return this.chooseAction('move_to', { direction: validMove.direction });
-            } else {
-                this.message = 'Movimento inválido! Clique em um tile adjacente.';
-                return null;
-            }
-        }
-        return null;
-    }
-
-    // Cancela seleção de movimento
-    cancelSelection() {
-        if (this.phase === 'SELECTING_MOVE') {
-            this.phase = 'PLAYER_CHOOSING';
-            this.validMoves = [];
-            this.message = 'Escolha sua ação!';
-            return true;
-        }
-        return false;
-    }
-
-    // Calcula tiles válidos para mover
-    getValidMoves() {
-        const moves = [];
-        const dirs = [
-            { x: 1, y: 0 }, { x: -1, y: 0 },
-            { x: 0, y: 1 }, { x: 0, y: -1 }
-        ];
-
-        for (const dir of dirs) {
-            const newX = this.playerGridPos.x + dir.x;
-            const newY = this.playerGridPos.y + dir.y;
-
-            if (newX >= 0 && newX < this.gridWidth &&
-                newY >= 0 && newY < this.gridHeight &&
-                !(newX === this.enemyGridPos.x && newY === this.enemyGridPos.y)) {
-                moves.push({ x: newX, y: newY, direction: dir });
-            }
-        }
-
-        return moves;
-    }
-
-    // Verifica se alvo está no alcance
-    isInRange(abilityIndex) {
-        const ability = this.player.abilities[abilityIndex];
-        const dist = Math.abs(this.playerGridPos.x - this.enemyGridPos.x) +
-                     Math.abs(this.playerGridPos.y - this.enemyGridPos.y);
-        return dist <= ability.range;
     }
 }

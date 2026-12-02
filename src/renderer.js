@@ -175,216 +175,253 @@ export class Renderer {
     }
 
     renderCombat(combat) {
-        const cellSize = 48; // Reduzido de 64 para 48 para caber melhor
-        const gridWidth = combat.gridWidth;
-        const gridHeight = combat.gridHeight;
-
-        const gridPixelWidth = gridWidth * cellSize;
-        const gridPixelHeight = gridHeight * cellSize;
-
-        // Centraliza o grid (mais pra cima)
-        const offsetX = (this.width - gridPixelWidth) / 2;
-        const offsetY = 30;
-
-        // Background
-        this.ctx.fillStyle = '#1a1a1a';
+        // Background gradient
+        const gradient = this.ctx.createLinearGradient(0, 0, 0, this.height);
+        gradient.addColorStop(0, '#1a1a2e');
+        gradient.addColorStop(1, '#0f0f1e');
+        this.ctx.fillStyle = gradient;
         this.ctx.fillRect(0, 0, this.width, this.height);
 
-        // Grid
-        for (let y = 0; y < gridHeight; y++) {
-            for (let x = 0; x < gridWidth; x++) {
-                const screenX = offsetX + x * cellSize;
-                const screenY = offsetY + y * cellSize;
+        // Área de batalha (vista lateral)
+        const battleAreaHeight = 350;
 
-                // Célula base
-                const isEven = (x + y) % 2 === 0;
-                this.ctx.fillStyle = isEven ? '#2a2a2a' : '#252525';
-                this.ctx.fillRect(screenX, screenY, cellSize, cellSize);
+        // Desenha inimigo (lado direito, maior)
+        this.drawBattleEnemy(600, 150, 128, combat.enemy);
 
-                // Destaque para movimentos válidos (tiles verdes)
-                if (combat.phase === 'SELECTING_MOVE') {
-                    const isValidMove = combat.validMoves.some(m => m.x === x && m.y === y);
-                    if (isValidMove) {
-                        this.ctx.fillStyle = 'rgba(81, 207, 102, 0.4)';
-                        this.ctx.fillRect(screenX, screenY, cellSize, cellSize);
-                    }
-                }
+        // Desenha jogador (lado esquerdo, menor)
+        this.drawBattlePlayer(150, 180, 96, combat.player);
 
-                // Grid lines
-                this.ctx.strokeStyle = '#1a1a1a';
-                this.ctx.strokeRect(screenX, screenY, cellSize, cellSize);
-            }
+        // Caixa de mensagem/status no topo
+        this.drawMessageBox(combat.message, 50, 20);
+
+        // Menu de comandos na parte inferior
+        if (combat.inAbilityMenu) {
+            this.drawAbilityMenu(combat);
+        } else {
+            this.drawCommandMenu(combat);
         }
 
-        // Armazena offsets para cálculos de clique
-        this.combatGridOffset = { x: offsetX, y: offsetY, cellSize };
-
-        // Player
-        const playerX = offsetX + combat.playerGridPos.x * cellSize;
-        const playerY = offsetY + combat.playerGridPos.y * cellSize;
-        this.drawCombatPlayer(playerX, playerY, cellSize);
-
-        // Enemy
-        const enemyX = offsetX + combat.enemyGridPos.x * cellSize;
-        const enemyY = offsetY + combat.enemyGridPos.y * cellSize;
-        this.drawCombatEnemy(enemyX, enemyY, cellSize, combat.enemy);
-
-        // HP Bars
-        this.drawCombatHPBar(playerX + cellSize/2, playerY - 10, combat.player.hp, combat.player.maxHp, '#4dabf7');
-        this.drawCombatHPBar(enemyX + cellSize/2, enemyY - 10, combat.enemy.hp, combat.enemy.maxHp, '#ff6b6b');
-
-        // Message
-        this.ctx.fillStyle = '#fff';
-        this.ctx.font = 'bold 16px Courier New';
+        // Instruções
+        this.ctx.fillStyle = '#888';
+        this.ctx.font = '11px Courier New';
         this.ctx.textAlign = 'center';
-        this.ctx.fillText(combat.message, this.width / 2, 30);
-
-        // Action buttons (estilo Yomi Hustle)
-        this.drawActionButtons(combat, offsetX, offsetY + gridPixelHeight + 20);
-
+        this.ctx.fillText('↑↓ ou WS: Navegar | Enter/Espaço: Confirmar | ESC ou X: Voltar', this.width / 2, this.height - 10);
         this.ctx.textAlign = 'left';
     }
 
-    // Converte clique em posição do grid
-    getGridPositionFromClick(canvasX, canvasY, combat) {
-        if (!this.combatGridOffset) return null;
+    drawMessageBox(message, x, y) {
+        const width = this.width - 100;
+        const height = 60;
 
-        const { x: offsetX, y: offsetY, cellSize } = this.combatGridOffset;
+        // Fundo da caixa
+        this.ctx.fillStyle = '#2a2a2a';
+        this.ctx.fillRect(x, y, width, height);
 
-        const gridX = Math.floor((canvasX - offsetX) / cellSize);
-        const gridY = Math.floor((canvasY - offsetY) / cellSize);
+        // Borda
+        this.ctx.strokeStyle = '#4dabf7';
+        this.ctx.lineWidth = 3;
+        this.ctx.strokeRect(x, y, width, height);
 
-        if (gridX >= 0 && gridX < combat.gridWidth && gridY >= 0 && gridY < combat.gridHeight) {
-            return { x: gridX, y: gridY };
+        // Texto
+        this.ctx.fillStyle = '#fff';
+        this.ctx.font = '16px Courier New';
+        this.ctx.textAlign = 'left';
+
+        // Word wrap simples
+        const maxWidth = width - 40;
+        const words = message.split(' ');
+        let line = '';
+        let yOffset = y + 30;
+
+        for (let word of words) {
+            const testLine = line + word + ' ';
+            const metrics = this.ctx.measureText(testLine);
+            if (metrics.width > maxWidth && line !== '') {
+                this.ctx.fillText(line, x + 20, yOffset);
+                line = word + ' ';
+                yOffset += 20;
+            } else {
+                line = testLine;
+            }
         }
-
-        return null;
+        this.ctx.fillText(line, x + 20, yOffset);
     }
 
-    drawActionButtons(combat, x, y) {
-        const buttonWidth = 125;
-        const buttonHeight = 45;
-        const gap = 8;
-        const buttonsPerRow = 3;
+    drawCommandMenu(combat) {
+        const menuX = 50;
+        const menuY = 440;
+        const commandWidth = 180;
+        const commandHeight = 60;
+        const gap = 10;
 
-        const actions = [
-            { type: 'attack', label: 'ATACAR', color: '#c92a2a', data: { abilityIndex: 0 } },
-            { type: 'ability', label: 'GOLPE FORTE', color: '#862e9c', data: { abilityIndex: 1 },
-              cooldown: combat.player.abilities[1].currentCooldown },
-            { type: 'ability', label: 'FIREBALL', color: '#d9480f', data: { abilityIndex: 2 },
-              cooldown: combat.player.abilities[2].currentCooldown },
-            { type: 'move', label: 'MOVER', color: '#1864ab', data: {} },
-            { type: 'defend', label: 'DEFENDER', color: '#2b8a3e', data: {} },
-            { type: 'flee', label: 'FUGIR', color: '#495057', data: {} }
-        ];
+        // Armazena para hit-testing
+        this.combatCommands = [];
 
-        // Armazena botões para hit-testing
-        this.combatButtons = [];
+        for (let i = 0; i < combat.commands.length; i++) {
+            const command = combat.commands[i];
+            const col = i % 2;
+            const row = Math.floor(i / 2);
 
-        for (let i = 0; i < actions.length; i++) {
-            const row = Math.floor(i / buttonsPerRow);
-            const col = i % buttonsPerRow;
+            const x = menuX + col * (commandWidth + gap);
+            const y = menuY + row * (commandHeight + gap);
 
-            const bx = x + col * (buttonWidth + gap);
-            const by = y + row * (buttonHeight + gap);
+            const isSelected = combat.selectedCommand === i;
 
-            const action = actions[i];
-            const isDisabled = action.cooldown > 0;
+            // Fundo
+            this.ctx.fillStyle = isSelected ? '#4dabf7' : '#2a2a2a';
+            this.ctx.fillRect(x, y, commandWidth, commandHeight);
 
-            // Background
-            this.ctx.fillStyle = isDisabled ? '#1a1a1a' : action.color;
-            this.ctx.fillRect(bx, by, buttonWidth, buttonHeight);
-
-            // Border
-            this.ctx.strokeStyle = isDisabled ? '#333' : '#fff';
+            // Borda
+            this.ctx.strokeStyle = isSelected ? '#fff' : '#444';
             this.ctx.lineWidth = 2;
-            this.ctx.strokeRect(bx, by, buttonWidth, buttonHeight);
+            this.ctx.strokeRect(x, y, commandWidth, commandHeight);
+
+            // Cursor
+            if (isSelected) {
+                this.ctx.fillStyle = '#fff';
+                this.ctx.font = 'bold 16px Courier New';
+                this.ctx.fillText('▶', x + 10, y + 30);
+            }
 
             // Label
-            this.ctx.fillStyle = isDisabled ? '#666' : '#fff';
-            this.ctx.font = 'bold 12px Courier New';
-            this.ctx.textAlign = 'center';
-            this.ctx.fillText(action.label, bx + buttonWidth/2, by + buttonHeight/2 + 5);
+            this.ctx.fillStyle = isSelected ? '#000' : '#fff';
+            this.ctx.font = 'bold 16px Courier New';
+            this.ctx.fillText(command.label, x + 30, y + 30);
+
+            // Description
+            this.ctx.fillStyle = isSelected ? '#222' : '#888';
+            this.ctx.font = '12px Courier New';
+            this.ctx.fillText(command.description, x + 30, y + 48);
+
+            // Armazena para clique
+            this.combatCommands.push({ x, y, width: commandWidth, height: commandHeight, index: i });
+        }
+    }
+
+    drawAbilityMenu(combat) {
+        const menuX = 50;
+        const menuY = 420;
+        const menuWidth = 700;
+        const menuHeight = 160;
+
+        // Fundo do menu
+        this.ctx.fillStyle = '#2a2a2a';
+        this.ctx.fillRect(menuX, menuY, menuWidth, menuHeight);
+
+        // Borda
+        this.ctx.strokeStyle = '#4dabf7';
+        this.ctx.lineWidth = 3;
+        this.ctx.strokeRect(menuX, menuY, menuWidth, menuHeight);
+
+        // Título
+        this.ctx.fillStyle = '#4dabf7';
+        this.ctx.font = 'bold 14px Courier New';
+        this.ctx.fillText('MAGIAS E HABILIDADES', menuX + 20, menuY + 25);
+
+        // Armazena para hit-testing
+        this.combatAbilities = [];
+
+        // Lista de habilidades
+        const abilityHeight = 35;
+        const startY = menuY + 45;
+
+        for (let i = 0; i < combat.player.abilities.length; i++) {
+            const ability = combat.player.abilities[i];
+            const y = startY + i * abilityHeight;
+            const isSelected = combat.selectedAbility === i;
+            const isOnCooldown = ability.currentCooldown > 0;
+
+            // Background da linha
+            if (isSelected) {
+                this.ctx.fillStyle = 'rgba(77, 171, 247, 0.3)';
+                this.ctx.fillRect(menuX + 15, y - 20, menuWidth - 30, abilityHeight - 5);
+            }
+
+            // Cursor
+            if (isSelected) {
+                this.ctx.fillStyle = '#fff';
+                this.ctx.font = 'bold 16px Courier New';
+                this.ctx.fillText('▶', menuX + 20, y);
+            }
+
+            // Nome da habilidade
+            this.ctx.fillStyle = isOnCooldown ? '#666' : '#fff';
+            this.ctx.font = isSelected ? 'bold 14px Courier New' : '14px Courier New';
+            this.ctx.fillText(ability.name, menuX + 45, y);
+
+            // Stats
+            this.ctx.font = '12px Courier New';
+            this.ctx.fillStyle = isOnCooldown ? '#444' : '#aaa';
+
+            const statsText = `Dano: ${(ability.damage * 100).toFixed(0)}% | Alcance: ${ability.range}`;
+            this.ctx.fillText(statsText, menuX + 230, y);
 
             // Cooldown
-            if (isDisabled && action.cooldown) {
-                this.ctx.font = 'bold 18px Courier New';
-                this.ctx.fillText(action.cooldown.toString(), bx + buttonWidth/2, by + buttonHeight/2 - 8);
+            if (ability.cooldown) {
+                const cdText = isOnCooldown ? `Recarga: ${ability.currentCooldown}` : `CD: ${ability.cooldown}`;
+                this.ctx.fillStyle = isOnCooldown ? '#ff6b6b' : '#888';
+                this.ctx.fillText(cdText, menuX + 450, y);
             }
 
-            // Armazena para hit-testing
-            if (!isDisabled) {
-                this.combatButtons.push({
-                    x: bx,
-                    y: by,
-                    width: buttonWidth,
-                    height: buttonHeight,
-                    action: action
-                });
-            }
+            // Descrição
+            this.ctx.fillStyle = isOnCooldown ? '#333' : '#777';
+            this.ctx.font = '11px Courier New';
+            this.ctx.fillText(ability.description, menuX + 45, y + 12);
+
+            // Armazena para clique
+            this.combatAbilities.push({
+                x: menuX + 15,
+                y: y - 20,
+                width: menuWidth - 30,
+                height: abilityHeight - 5,
+                index: i
+            });
         }
-
-        this.ctx.textAlign = 'left';
     }
 
-    getCombatActionFromClick(canvasX, canvasY, combat) {
-        if (!this.combatButtons) return null;
-
-        for (const button of this.combatButtons) {
-            if (canvasX >= button.x && canvasX < button.x + button.width &&
-                canvasY >= button.y && canvasY < button.y + button.height) {
-                return {
-                    type: button.action.type,
-                    data: button.action.data
-                };
-            }
-        }
-
-        return null;
-    }
-
-    drawCombatPlayer(x, y, size) {
-        const spriteSize = size * 0.6;
-        const offset = (size - spriteSize) / 2;
+    drawBattlePlayer(x, y, size, player) {
+        const spriteSize = size;
 
         // Sombra
         this.ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
         this.ctx.beginPath();
-        this.ctx.ellipse(x + size/2, y + size - 5, spriteSize/2, spriteSize/4, 0, 0, Math.PI * 2);
+        this.ctx.ellipse(x + spriteSize/2, y + spriteSize + 10, spriteSize/2, spriteSize/6, 0, 0, Math.PI * 2);
         this.ctx.fill();
 
         // Corpo principal
         this.ctx.fillStyle = '#4dabf7';
-        this.ctx.fillRect(x + offset + spriteSize/4, y + offset + spriteSize/3, spriteSize/2, spriteSize * 2/3);
+        this.ctx.fillRect(x + spriteSize/4, y + spriteSize/3, spriteSize/2, spriteSize * 2/3);
 
         // Cabeça
         this.ctx.fillStyle = '#ffd8a8';
-        this.ctx.fillRect(x + offset + spriteSize/3, y + offset, spriteSize/3, spriteSize/3);
+        this.ctx.fillRect(x + spriteSize/3, y, spriteSize/3, spriteSize/3);
 
         // Olhos
         this.ctx.fillStyle = '#000';
-        this.ctx.fillRect(x + offset + spriteSize/3 + 3, y + offset + 5, 3, 3);
-        this.ctx.fillRect(x + offset + spriteSize/3 + 10, y + offset + 5, 3, 3);
+        this.ctx.fillRect(x + spriteSize/3 + 5, y + 8, 4, 4);
+        this.ctx.fillRect(x + spriteSize/3 + 16, y + 8, 4, 4);
 
         // Escudo
         this.ctx.fillStyle = '#ffd43b';
-        this.ctx.fillRect(x + offset, y + offset + spriteSize/2, spriteSize/4, spriteSize/3);
+        this.ctx.fillRect(x, y + spriteSize/2, spriteSize/4, spriteSize/3);
 
         // Espada
         this.ctx.fillStyle = '#868e96';
-        this.ctx.fillRect(x + offset + spriteSize * 3/4, y + offset + spriteSize/3, spriteSize/8, spriteSize/2);
+        this.ctx.fillRect(x + spriteSize * 3/4, y + spriteSize/3, spriteSize/8, spriteSize/2);
         this.ctx.fillStyle = '#5c7cfa';
-        this.ctx.fillRect(x + offset + spriteSize * 3/4 - 2, y + offset + spriteSize/3 - 3, spriteSize/8 + 4, 3);
+        this.ctx.fillRect(x + spriteSize * 3/4 - 3, y + spriteSize/3 - 5, spriteSize/8 + 6, 5);
+
+        // HP Bar
+        this.drawBattleHPBar(x + spriteSize/2, y - 20, player.hp, player.maxHp, '#4dabf7', 'HERÓI');
     }
 
-    drawCombatEnemy(x, y, size, enemy) {
-        const spriteSize = size * 0.6;
-        const offset = (size - spriteSize) / 2;
+    drawBattleEnemy(x, y, size, enemy) {
+        const spriteSize = size;
 
         // Sombra
         this.ctx.fillStyle = 'rgba(0, 0, 0, 0.3)';
         this.ctx.beginPath();
-        this.ctx.ellipse(x + size/2, y + size - 5, spriteSize/2, spriteSize/4, 0, 0, Math.PI * 2);
+        this.ctx.ellipse(x + spriteSize/2, y + spriteSize + 10, spriteSize/2, spriteSize/6, 0, 0, Math.PI * 2);
         this.ctx.fill();
 
         let bodyColor, detailColor;
@@ -405,31 +442,33 @@ export class Renderer {
 
         // Corpo
         this.ctx.fillStyle = bodyColor;
-        this.ctx.fillRect(x + offset + spriteSize/4, y + offset + spriteSize/3, spriteSize/2, spriteSize * 2/3);
+        this.ctx.fillRect(x + spriteSize/4, y + spriteSize/3, spriteSize/2, spriteSize * 2/3);
 
         // Cabeça
-        this.ctx.fillRect(x + offset + spriteSize/3, y + offset, spriteSize/3, spriteSize/3);
+        this.ctx.fillRect(x + spriteSize/3, y, spriteSize/3, spriteSize/3);
 
-        // Olhos vermelhos
+        // Olhos vermelhos (maiores)
         this.ctx.fillStyle = '#fa5252';
-        this.ctx.fillRect(x + offset + spriteSize/3 + 3, y + offset + 5, 3, 3);
-        this.ctx.fillRect(x + offset + spriteSize/3 + 10, y + offset + 5, 3, 3);
+        this.ctx.fillRect(x + spriteSize/3 + 5, y + 10, 6, 6);
+        this.ctx.fillRect(x + spriteSize/3 + 20, y + 10, 6, 6);
 
         // Detalhe (arma)
         this.ctx.fillStyle = detailColor;
-        this.ctx.fillRect(x + offset + spriteSize * 3/4, y + offset + spriteSize/3, spriteSize/8, spriteSize/2);
+        this.ctx.fillRect(x + spriteSize * 3/4, y + spriteSize/3, spriteSize/8, spriteSize/2);
 
-        // Nome
-        this.ctx.fillStyle = '#fff';
-        this.ctx.font = '12px Courier New';
-        this.ctx.textAlign = 'center';
-        this.ctx.fillText(enemy.name, x + size/2, y + size + 15);
-        this.ctx.textAlign = 'left';
+        // HP Bar
+        this.drawBattleHPBar(x + spriteSize/2, y - 20, enemy.hp, enemy.maxHp, '#ff6b6b', enemy.name);
     }
 
-    drawCombatHPBar(x, y, hp, maxHp, color) {
-        const width = 80;
-        const height = 8;
+    drawBattleHPBar(x, y, hp, maxHp, color, label) {
+        const width = 120;
+        const height = 12;
+
+        // Label
+        this.ctx.fillStyle = '#fff';
+        this.ctx.font = 'bold 12px Courier New';
+        this.ctx.textAlign = 'center';
+        this.ctx.fillText(label, x, y - 10);
 
         // Background
         this.ctx.fillStyle = '#000';
@@ -447,9 +486,32 @@ export class Renderer {
         // Text
         this.ctx.fillStyle = '#fff';
         this.ctx.font = '10px Courier New';
-        this.ctx.textAlign = 'center';
-        this.ctx.fillText(`${hp}/${maxHp}`, x, y + height - 1);
+        this.ctx.fillText(`${hp}/${maxHp}`, x, y + height - 2);
         this.ctx.textAlign = 'left';
+    }
+
+    getCombatSelectionFromClick(canvasX, canvasY, combat) {
+        // Verifica clique em comandos
+        if (this.combatCommands && !combat.inAbilityMenu) {
+            for (const cmd of this.combatCommands) {
+                if (canvasX >= cmd.x && canvasX < cmd.x + cmd.width &&
+                    canvasY >= cmd.y && canvasY < cmd.y + cmd.height) {
+                    return { type: 'command', index: cmd.index };
+                }
+            }
+        }
+
+        // Verifica clique em habilidades
+        if (this.combatAbilities && combat.inAbilityMenu) {
+            for (const ability of this.combatAbilities) {
+                if (canvasX >= ability.x && canvasX < ability.x + ability.width &&
+                    canvasY >= ability.y && canvasY < ability.y + ability.height) {
+                    return { type: 'ability', index: ability.index };
+                }
+            }
+        }
+
+        return null;
     }
 
     renderGameOver() {

@@ -4,6 +4,9 @@ export class Input {
         this.onMove = null;
         this.onClick = null;
         this.onKey = null;
+        this.onNavigate = null; // Para navegação em menus
+        this.onConfirm = null;  // Para confirmar seleção
+        this.onCancel = null;   // Para cancelar/voltar
 
         this.setupKeyboard();
         this.setupMouse();
@@ -18,6 +21,34 @@ export class Input {
                 this.onKey(e.key);
             }
 
+            // Navegação em menus (setas cima/baixo)
+            if (this.onNavigate) {
+                if (e.key === 'ArrowUp' || e.key === 'w' || e.key === 'W') {
+                    this.onNavigate(-1);
+                    e.preventDefault();
+                } else if (e.key === 'ArrowDown' || e.key === 's' || e.key === 'S') {
+                    this.onNavigate(1);
+                    e.preventDefault();
+                }
+            }
+
+            // Confirmar (Enter ou Espaço)
+            if (this.onConfirm) {
+                if (e.key === 'Enter' || e.key === ' ') {
+                    this.onConfirm();
+                    e.preventDefault();
+                }
+            }
+
+            // Cancelar (Esc ou X)
+            if (this.onCancel) {
+                if (e.key === 'Escape' || e.key === 'x' || e.key === 'X') {
+                    this.onCancel();
+                    e.preventDefault();
+                }
+            }
+
+            // Movimento na exploração (WASD)
             if (this.onMove) {
                 let dx = 0, dy = 0;
 
